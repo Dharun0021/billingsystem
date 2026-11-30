@@ -41,5 +41,20 @@ pipeline {
                 }
             }
         }
+        post {
+        always {
+            echo '=== [POST-ALWAYS] Logging out & cleaning unused images ==='
+            sh '''
+                docker logout || true
+                docker image prune -f
+            '''
+        }
+        success {
+            echo '=== [POST-SUCCESS] Pipeline completed and pushed to Docker Hub! ==='
+        }
+        failure {
+            echo '=== [POST-FAILURE] Pipeline failed! Please check console logs. ==='
+        }
+    }
     }
 }
