@@ -25,6 +25,7 @@ pipeline {
                 """
             }
         }
+
         stage('3. Push to Docker Hub') {
             steps {
                 echo '=== Pushing Image to Docker Hub ==='
@@ -41,7 +42,9 @@ pipeline {
                 }
             }
         }
-        post {
+    }
+
+    post {
         always {
             echo '=== [POST-ALWAYS] Logging out & cleaning unused images ==='
             sh '''
@@ -55,6 +58,5 @@ pipeline {
         failure {
             echo '=== [POST-FAILURE] Pipeline failed! Please check console logs. ==='
         }
-    }
     }
 }
