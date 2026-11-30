@@ -93,7 +93,7 @@ pipeline {
             echo '=== [POST-ALWAYS] Logging out of ECR & cleaning unused images ==='
             sh """
                 docker logout ${ECR_REGISTRY} || true
-                docker image prune -af
+                docker image prune -f
             """
         }
         success {
