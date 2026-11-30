@@ -2,7 +2,7 @@ pipeline {
     agent any
 
     environment {
-        IMAGE_NAME = "dharunk021/billingsytem"
+        IMAGE_NAME = 'dharunk021/billingsytem'
     }
 
     stages {
@@ -23,6 +23,16 @@ pipeline {
                       -t ${IMAGE_NAME}:latest \
                       -t ${IMAGE_NAME}:${GIT_COMMIT} .
                 """
+            }
+            stage('3. Push to Docker Hub') {
+                steps {
+                    echo '=== Pushing Image to Docker Hub ==='
+                    sh '''
+                    echo "$DOCKER_CRED_PSW" | docker login -u "$DOCKER_CRED_USR" --password-stdin
+                    docker push ${IMAGE_NAME}:latest
+                    docker push ${IMAGE_NAME}:${GIT_COMMIT}
+                '''
+                }
             }
         }
     }
