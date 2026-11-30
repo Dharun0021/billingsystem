@@ -43,7 +43,6 @@ pipeline {
             }
         }
     }
-
     post {
         always {
             echo '=== [POST-ALWAYS] Logging out & cleaning unused images ==='
