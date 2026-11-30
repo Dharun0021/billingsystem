@@ -39,6 +39,9 @@ pipeline {
         }
 
         stage('3. Push to Docker Hub') {
+            when {
+                expression { return params.PUSH_IMAGE == true }
+            }
             steps {
                 echo '=== Pushing Image to Docker Hub ==='
                 withCredentials([usernamePassword(
