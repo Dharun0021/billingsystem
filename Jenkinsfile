@@ -57,6 +57,17 @@ pipeline {
                 }
             }
         }
+        stage('4. Approve Production') {
+            when {
+                expression { return params.DEPLOY_ENV == 'prod' }
+            }
+            steps {
+                input(
+                    message: 'Approve Production Release?',
+                    ok: 'Yes, Deploy to Prod'
+                )
+            }
+        }
     }
     post {
         always {
