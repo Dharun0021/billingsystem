@@ -1,5 +1,17 @@
 pipeline {
     agent any
+    parameters{
+        choice(
+            name: 'DEPLOY_ENV',
+            choices: ['dev', 'staging', 'prod'],
+            description: 'Select environment to build and deploy'
+        )
+        booleanParam(
+            name: 'PUSH_IMAGE',
+            defaultValue: true,
+            description: 'Check this box to push image to Docker Hub'
+        )
+    }
 
     environment {
         IMAGE_NAME = 'dharunk021/billingsytem'
