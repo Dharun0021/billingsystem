@@ -5,56 +5,41 @@ pipeline {
         buildDiscarder(logRotator(numToKeepStr: '5'))
     }
 
-    parameters {
-        choice(
-            name: 'DEPLOY_ENV',
-            choices: ['dev', 'staging', 'prod'],
-            description: 'Select target environment'
-        )
-        booleanParam(
-            name: 'PUSH_IMAGE',
-            defaultValue: true,
-            description: 'Push Docker image to AWS ECR?'
-        )
-    }
-
     environment {
-        AWS_REGION     = 'ap-southeast-2'
-        ECR_REGISTRY   = '951614974292.dkr.ecr.ap-southeast-2.amazonaws.com'
-        IMAGE_NAME     = '951614974292.dkr.ecr.ap-southeast-2.amazonaws.com/billingsystem'
-        CONTAINER_NAME = 'billing-app'
+        AWS_REGION   = 'ap-southeast-2'
+        ECR_REGISTRY = '951614974292.dkr.ecr.ap-southeast-2.amazonaws.com'
+        IMAGE_NAME   = '951614974292.dkr.ecr.ap-southeast-2.amazonaws.com/billingsystem'
+        DEPLOY_ENV   = "${env.BRANCH_NAME == 'main' ? 'prod' : 'dev'}"
+        APP_PORT     = "${env.BRANCH_NAME == 'main' ? '3000' : '3001'}"
+        CONTAINER    = "${env.BRANCH_NAME == 'main' ? 'billing-prod' : 'billing-dev'}"
     }
 
     stages {
-        stage('1. Check Environment') {
+        stage('1. Check Branch & Environment') {
             steps {
-                echo "Target Environment: ${params.DEPLOY_ENV}"
-                echo "Building ECR Image: ${IMAGE_NAME}:${GIT_COMMIT}"
+                echo "Detected Branch: ${env.BRANCH_NAME} -> Auto-routing to ${DEPLOY_ENV} on Port ${APP_PORT}"
                 sh 'node -v && docker --version && aws --version'
             }
         }
 
         stage('2. Docker Image Build') {
             steps {
-                echo "=== Building Multi-Stage Docker Image ==="
+                echo "=== Building Docker Image for ${DEPLOY_ENV} ==="
                 sh """
                     docker build \
                       --build-arg NEXT_PUBLIC_API_URL=/api \
-                      -t ${IMAGE_NAME}:latest \
+                      -t ${IMAGE_NAME}:${DEPLOY_ENV}-latest \
                       -t ${IMAGE_NAME}:${GIT_COMMIT} .
                 """
             }
         }
 
         stage('3. Push to AWS ECR') {
-            when {
-                expression { return params.PUSH_IMAGE == true }
-            }
             steps {
-                echo '=== Logging into AWS ECR via IAM Role & Pushing Image ==='
+                echo "=== Pushing ${DEPLOY_ENV}-latest to AWS ECR ==="
                 sh """
                     aws ecr get-login-password --region ${AWS_REGION} | docker login --username AWS --password-stdin ${ECR_REGISTRY}
-                    docker push ${IMAGE_NAME}:latest
+                    docker push ${IMAGE_NAME}:${DEPLOY_ENV}-latest
                     docker push ${IMAGE_NAME}:${GIT_COMMIT}
                 """
             }
@@ -62,11 +47,11 @@ pipeline {
 
         stage('4. Approve Production') {
             when {
-                expression { return params.DEPLOY_ENV == 'prod' }
+                branch 'main'
             }
             steps {
                 input(
-                    message: 'Approve Production Release?',
+                    message: 'Approve Production Release (Port 3000)?',
                     ok: 'Yes, Deploy to Prod'
                 )
             }
@@ -74,15 +59,15 @@ pipeline {
 
         stage('5. Deploy Container') {
             steps {
-                echo "=== Deploying ${CONTAINER_NAME} to ${params.DEPLOY_ENV} ==="
+                echo "=== Deploying ${CONTAINER} on Port ${APP_PORT} ==="
                 sh """
-                    docker stop ${CONTAINER_NAME} || true
-                    docker rm ${CONTAINER_NAME} || true
+                    docker stop ${CONTAINER} || true
+                    docker rm ${CONTAINER} || true
                     docker run -d \
-                      --name ${CONTAINER_NAME} \
+                      --name ${CONTAINER} \
                       --restart always \
-                      -p 3000:3000 \
-                      ${IMAGE_NAME}:latest
+                      -p ${APP_PORT}:3000 \
+                      ${IMAGE_NAME}:${DEPLOY_ENV}-latest
                 """
             }
         }
@@ -90,17 +75,13 @@ pipeline {
 
     post {
         always {
-            echo '=== [POST-ALWAYS] Logging out of ECR & cleaning unused images ==='
             sh """
                 docker logout ${ECR_REGISTRY} || true
                 docker image prune -f
             """
         }
         success {
-            echo "=== [POST-SUCCESS] App deployed live at http://54.252.116.55:3000 ==="
-        }
-        failure {
-            echo '=== [POST-FAILURE] Pipeline failed! Check console logs. ==='
+            echo "=== Deployed ${DEPLOY_ENV} live at http://54.252.116.55:${APP_PORT} ==="
         }
     }
 }
