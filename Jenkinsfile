@@ -6,25 +6,26 @@ pipeline {
     }
 
     environment {
-        AWS_REGION   = 'ap-southeast-2'
-        ECR_REGISTRY = '951614974292.dkr.ecr.ap-southeast-2.amazonaws.com'
-        IMAGE_NAME   = '951614974292.dkr.ecr.ap-southeast-2.amazonaws.com/billingsystem'
-        DEPLOY_ENV   = "${env.BRANCH_NAME == 'main' ? 'prod' : 'dev'}"
-        APP_PORT     = "${env.BRANCH_NAME == 'main' ? '3000' : '3001'}"
-        CONTAINER    = "${env.BRANCH_NAME == 'main' ? 'billing-prod' : 'billing-dev'}"
+        AWS_REGION    = 'ap-southeast-2'
+        ECR_REGISTRY  = '951614974292.dkr.ecr.ap-southeast-2.amazonaws.com'
+        IMAGE_NAME    = '951614974292.dkr.ecr.ap-southeast-2.amazonaws.com/billingsystem'
+        APP_SERVER_IP = '13.211.167.6'
+        DEPLOY_ENV    = "${env.BRANCH_NAME == 'main' ? 'prod' : 'dev'}"
+        APP_PORT      = "${env.BRANCH_NAME == 'main' ? '3000' : '3001'}"
+        CONTAINER     = "${env.BRANCH_NAME == 'main' ? 'billing-prod' : 'billing-dev'}"
     }
 
     stages {
         stage('1. Check Branch & Environment') {
             steps {
-                echo "Detected Branch: ${env.BRANCH_NAME} -> Auto-routing to ${DEPLOY_ENV} on Port ${APP_PORT}"
+                echo "Branch: ${env.BRANCH_NAME} -> Building on Jenkins, Deploying to Remote Server (${APP_SERVER_IP}:${APP_PORT})"
                 sh 'node -v && docker --version && aws --version'
             }
         }
 
         stage('2. Docker Image Build') {
             steps {
-                echo "=== Building Docker Image for ${DEPLOY_ENV} ==="
+                echo "=== [Jenkins Server] Building Docker Image for ${DEPLOY_ENV} ==="
                 sh """
                     docker build \
                       --build-arg NEXT_PUBLIC_API_URL=/api \
@@ -36,7 +37,7 @@ pipeline {
 
         stage('3. Push to AWS ECR') {
             steps {
-                echo "=== Pushing ${DEPLOY_ENV}-latest to AWS ECR ==="
+                echo "=== [Jenkins Server] Pushing ${DEPLOY_ENV}-latest to AWS ECR ==="
                 sh """
                     aws ecr get-login-password --region ${AWS_REGION} | docker login --username AWS --password-stdin ${ECR_REGISTRY}
                     docker push ${IMAGE_NAME}:${DEPLOY_ENV}-latest
@@ -51,24 +52,28 @@ pipeline {
             }
             steps {
                 input(
-                    message: 'Approve Production Release (Port 3000)?',
+                    message: "Approve Production Release to ${APP_SERVER_IP}:3000?",
                     ok: 'Yes, Deploy to Prod'
                 )
             }
         }
 
-        stage('5. Deploy Container') {
+        stage('5. Deploy to Remote App Server') {
             steps {
-                echo "=== Deploying ${CONTAINER} on Port ${APP_PORT} ==="
-                sh """
-                    docker stop ${CONTAINER} || true
-                    docker rm ${CONTAINER} || true
-                    docker run -d \
-                      --name ${CONTAINER} \
-                      --restart always \
-                      -p ${APP_PORT}:3000 \
-                      ${IMAGE_NAME}:${DEPLOY_ENV}-latest
-                """
+                echo "=== [Remote Server ${APP_SERVER_IP}] Pulling from ECR & Deploying ${CONTAINER} ==="
+                sshagent(['app-server-ssh-key']) {
+                    sh """
+                        ssh -o StrictHostKeyChecking=no ubuntu@${APP_SERVER_IP} '
+                            aws ecr get-login-password --region ${AWS_REGION} | docker login --username AWS --password-stdin ${ECR_REGISTRY}
+                            docker pull ${IMAGE_NAME}:${DEPLOY_ENV}-latest
+                            docker stop ${CONTAINER} || true
+                            docker rm ${CONTAINER} || true
+                            docker run -d --name ${CONTAINER} --restart always -p ${APP_PORT}:3000 ${IMAGE_NAME}:${DEPLOY_ENV}-latest
+                            docker logout ${ECR_REGISTRY} || true
+                            docker image prune -f
+                        '
+                    """
+                }
             }
         }
     }
@@ -81,7 +86,7 @@ pipeline {
             """
         }
         success {
-            echo "=== Deployed ${DEPLOY_ENV} live at http://54.252.116.55:${APP_PORT} ==="
+            echo "=== LIVE ON DEDICATED APP SERVER: http://${APP_SERVER_IP}:${APP_PORT} ==="
         }
     }
 }
