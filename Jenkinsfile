@@ -58,19 +58,55 @@ pipeline {
             }
         }
 
-        stage('5. Deploy to Remote App Server') {
+        stage('5. Deploy & Health Check with Auto-Rollback') {
             steps {
-                echo "=== [Remote Server ${APP_SERVER_IP}] Pulling from ECR & Deploying ${CONTAINER} ==="
+                echo "=== [Remote Server ${APP_SERVER_IP}] Deploying ${CONTAINER} with Health Check ==="
                 sshagent(['app-server-ssh-key']) {
                     sh """
                         ssh -o StrictHostKeyChecking=no ubuntu@${APP_SERVER_IP} '
+                            set -e
                             aws ecr get-login-password --region ${AWS_REGION} | docker login --username AWS --password-stdin ${ECR_REGISTRY}
                             docker pull ${IMAGE_NAME}:${DEPLOY_ENV}-latest
-                            docker stop ${CONTAINER} || true
-                            docker rm ${CONTAINER} || true
+
+                            # 1. Backup existing running container before touching live traffic
+                            docker rm -f ${CONTAINER}-backup 2>/dev/null || true
+                            if [ "\$(docker ps -aq -f name=^/${CONTAINER}\$)" ]; then
+                                docker stop ${CONTAINER} || true
+                                docker rename ${CONTAINER} ${CONTAINER}-backup
+                            fi
+
+                            # 2. Start new container
                             docker run -d --name ${CONTAINER} --restart always -p ${APP_PORT}:3000 ${IMAGE_NAME}:${DEPLOY_ENV}-latest
-                            docker logout ${ECR_REGISTRY} || true
-                            docker image prune -f
+
+                            # 3. Live HTTP Health Check (3 attempts x 5 seconds)
+                            HEALTHY=false
+                            for i in 1 2 3; do
+                                sleep 5
+                                if curl -sf http://localhost:${APP_PORT} > /dev/null; then
+                                    HEALTHY=true
+                                    echo "Health check passed on attempt \$i!"
+                                    break
+                                fi
+                                echo "Attempt \$i failed, retrying..."
+                            done
+
+                            # 4. Cleanup backup OR Auto-Rollback
+                            if [ "\$HEALTHY" = "true" ]; then
+                                docker rm -f ${CONTAINER}-backup 2>/dev/null || true
+                                docker logout ${ECR_REGISTRY} || true
+                                docker image prune -f
+                                echo "Deployment verified healthy!"
+                            else
+                                echo "HEALTH CHECK FAILED! Rolling back to previous container..."
+                                docker rm -f ${CONTAINER} 2>/dev/null || true
+                                if [ "\$(docker ps -aq -f name=^/${CONTAINER}-backup\$)" ]; then
+                                    docker rename ${CONTAINER}-backup ${CONTAINER}
+                                    docker start ${CONTAINER}
+                                    echo "Rollback complete: previous working version is back online."
+                                fi
+                                docker logout ${ECR_REGISTRY} || true
+                                exit 1
+                            fi
                         '
                     """
                 }
