@@ -9,7 +9,7 @@ pipeline {
         AWS_REGION    = 'ap-southeast-2'
         ECR_REGISTRY  = '951614974292.dkr.ecr.ap-southeast-2.amazonaws.com'
         IMAGE_NAME    = '951614974292.dkr.ecr.ap-southeast-2.amazonaws.com/billingsystem'
-        APP_SERVER_IP = '3.25.106.252'
+        APP_SERVER_IP = '3.27.213.132'
         DEPLOY_ENV    = "${env.BRANCH_NAME == 'main' ? 'prod' : 'dev'}"
         APP_PORT      = "${env.BRANCH_NAME == 'main' ? '3000' : '3001'}"
         CONTAINER     = "${env.BRANCH_NAME == 'main' ? 'billing-prod' : 'billing-dev'}"
